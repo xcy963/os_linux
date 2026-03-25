@@ -187,3 +187,5 @@ sphinx_*/
 
 #我先不要doc
 /Documentation
+/images
+compile_commands.riscv.json

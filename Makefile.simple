@@ -1,0 +1,228 @@
+# Simple workflow for Linux kernel build/run on QEMU (riscv64 + loongarch64)
+# Usage: make -f Makefile.simple help
+
+KERNEL_MAKE := $(MAKE) -f Makefile
+
+OUT_DIR ?= out-simple
+RISCV_OUT ?= $(OUT_DIR)/riscv
+LOONGARCH_OUT ?= $(OUT_DIR)/loongarch
+IMAGES_DIR ?= images
+
+JOBS ?= $(shell nproc)
+
+# Toolchains
+RISCV_CROSS ?= riscv64-linux-gnu-
+LOONGARCH_CROSS ?= loongarch64-linux-gnu-
+
+# QEMU
+QEMU_RISCV ?= qemu-system-riscv64
+QEMU_LOONGARCH ?= qemu-system-loongarch64
+SMP ?= 2
+MEM ?= 2048
+
+# Existing LTP disk image (provided by user)
+RISCV_LTP_DISK ?= /home/hitcrt/rust_learning/KernelWarI/image/sdcard-rv.img
+# Leave this empty for now. Fill it when loongarch LTP image is available.
+LOONGARCH_LTP_DISK ?=
+
+# Optional system/root disk images (for normal boot)
+RISCV_SYS_DISK ?= $(IMAGES_DIR)/riscv-system.img
+LOONGARCH_SYS_DISK ?= $(IMAGES_DIR)/loongarch-system.img
+
+# Optional rootfs directories used for creating ext4 disk images
+RISCV_ROOTFS_DIR ?=
+LOONGARCH_ROOTFS_DIR ?=
+
+# Disk presets
+SYS_DISK_SIZE_MIN ?= 1G
+SYS_DISK_SIZE_STD ?= 4G
+SYS_DISK_SIZE_DEV ?= 8G
+
+RISCV_KERNEL_IMAGE := $(RISCV_OUT)/arch/riscv/boot/Image
+LOONGARCH_KERNEL_IMAGE := $(LOONGARCH_OUT)/arch/loongarch/boot/vmlinuz.efi
+
+.PHONY: help
+help:
+	@echo "Simple targets (only riscv/loongarch):"
+	@echo "  config-riscv            - create riscv config (ext4 + virtio blk forced on)"
+	@echo "  config-loongarch        - create loongarch config (ext4 + virtio blk forced on)"
+	@echo "  build-riscv             - build riscv kernel image"
+	@echo "  build-loongarch         - build loongarch kernel image"
+	@echo "  run-riscv               - boot riscv kernel with RISCV_SYS_DISK"
+	@echo "  run-loongarch           - boot loongarch kernel with LOONGARCH_SYS_DISK"
+	@echo "  run-riscv-ltp           - boot riscv kernel with RISCV_LTP_DISK"
+	@echo "  run-loongarch-ltp       - boot loongarch kernel with LOONGARCH_LTP_DISK"
+	@echo ""
+	@echo "System disk build targets (6 options):"
+	@echo "  sysdisk-riscv-min       - build empty ext4 image for riscv"
+	@echo "  sysdisk-riscv-rootfs    - build ext4 image from RISCV_ROOTFS_DIR"
+	@echo "  sysdisk-riscv-ltp       - copy RISCV_LTP_DISK as riscv system disk"
+	@echo "  sysdisk-loongarch-min   - build empty ext4 image for loongarch"
+	@echo "  sysdisk-loongarch-rootfs- build ext4 image from LOONGARCH_ROOTFS_DIR"
+	@echo "  sysdisk-loongarch-ltp   - copy LOONGARCH_LTP_DISK as loongarch system disk"
+	@echo ""
+	@echo "Examples:"
+	@echo "  make -f Makefile.simple build-riscv"
+	@echo "  make -f Makefile.simple run-riscv-ltp"
+
+$(IMAGES_DIR):
+	@mkdir -p $@
+
+$(RISCV_OUT):
+	@mkdir -p $@
+
+$(LOONGARCH_OUT):
+	@mkdir -p $@
+
+# Force critical options used by ext4 root disk boot on virt machines
+.PHONY: _config-riscv-ext4
+_config-riscv-ext4:
+	@scripts/config --file $(RISCV_OUT)/.config \
+		-e EXT4_FS \
+		-e EXT4_FS_POSIX_ACL \
+		-e EXT4_FS_SECURITY \
+		-e BLK_DEV_SD \
+		-e VIRTIO_BLK \
+		-e DEVTMPFS \
+		-e DEVTMPFS_MOUNT \
+		-e TMPFS \
+		-e TMPFS_POSIX_ACL \
+		-e SERIAL_8250 \
+		-e SERIAL_8250_CONSOLE \
+		-e SERIAL_OF_PLATFORM
+	@$(KERNEL_MAKE) O=$(RISCV_OUT) ARCH=riscv CROSS_COMPILE=$(RISCV_CROSS) olddefconfig >/dev/null
+
+.PHONY: _config-loongarch-ext4
+_config-loongarch-ext4:
+	@scripts/config --file $(LOONGARCH_OUT)/.config \
+		-e EXT4_FS \
+		-e EXT4_FS_POSIX_ACL \
+		-e EXT4_FS_SECURITY \
+		-e BLK_DEV_SD \
+		-e VIRTIO_BLK \
+		-e DEVTMPFS \
+		-e DEVTMPFS_MOUNT \
+		-e TMPFS \
+		-e TMPFS_POSIX_ACL \
+		-e SERIAL_8250 \
+		-e SERIAL_8250_CONSOLE \
+		-e SERIAL_OF_PLATFORM
+	@$(KERNEL_MAKE) O=$(LOONGARCH_OUT) ARCH=loongarch CROSS_COMPILE=$(LOONGARCH_CROSS) olddefconfig >/dev/null
+
+.PHONY: config-riscv
+config-riscv: | $(RISCV_OUT)
+	@$(KERNEL_MAKE) O=$(RISCV_OUT) ARCH=riscv CROSS_COMPILE=$(RISCV_CROSS) defconfig
+	@$(MAKE) -f Makefile.simple _config-riscv-ext4
+
+.PHONY: config-loongarch
+config-loongarch: | $(LOONGARCH_OUT)
+	@$(KERNEL_MAKE) O=$(LOONGARCH_OUT) ARCH=loongarch CROSS_COMPILE=$(LOONGARCH_CROSS) loongson64_defconfig
+	@$(MAKE) -f Makefile.simple _config-loongarch-ext4
+
+.PHONY: build-riscv
+build-riscv: config-riscv
+	@$(KERNEL_MAKE) O=$(RISCV_OUT) ARCH=riscv CROSS_COMPILE=$(RISCV_CROSS) -j$(JOBS) Image
+
+.PHONY: build-loongarch
+build-loongarch: config-loongarch
+	@$(KERNEL_MAKE) O=$(LOONGARCH_OUT) ARCH=loongarch CROSS_COMPILE=$(LOONGARCH_CROSS) -j$(JOBS) vmlinuz.efi
+
+.PHONY: run-riscv
+run-riscv: build-riscv
+	@test -f "$(RISCV_SYS_DISK)" || (echo "Missing RISCV_SYS_DISK: $(RISCV_SYS_DISK)"; exit 1)
+	@$(QEMU_RISCV) \
+		-machine virt -cpu rv64 -smp $(SMP) -m $(MEM) \
+		-nographic \
+		-kernel $(RISCV_KERNEL_IMAGE) \
+		-append "root=/dev/vda rw console=ttyS0" \
+		-drive file=$(RISCV_SYS_DISK),if=none,format=raw,id=vdisk0 \
+		-device virtio-blk-device,drive=vdisk0
+
+.PHONY: run-loongarch
+run-loongarch: build-loongarch
+	@test -f "$(LOONGARCH_SYS_DISK)" || (echo "Missing LOONGARCH_SYS_DISK: $(LOONGARCH_SYS_DISK)"; exit 1)
+	@$(QEMU_LOONGARCH) \
+		-machine virt -smp $(SMP) -m $(MEM) \
+		-nographic \
+		-kernel $(LOONGARCH_KERNEL_IMAGE) \
+		-append "root=/dev/vda rw console=ttyS0" \
+		-drive file=$(LOONGARCH_SYS_DISK),if=virtio,format=raw
+
+.PHONY: run-riscv-ltp
+run-riscv-ltp: build-riscv
+	@test -f "$(RISCV_LTP_DISK)" || (echo "Missing RISCV_LTP_DISK: $(RISCV_LTP_DISK)"; exit 1)
+	@$(QEMU_RISCV) \
+		-machine virt -cpu rv64 -smp $(SMP) -m $(MEM) \
+		-nographic \
+		-kernel $(RISCV_KERNEL_IMAGE) \
+		-append "root=/dev/vda rw console=ttyS0" \
+		-drive file=$(RISCV_LTP_DISK),if=none,format=raw,id=vdisk0 \
+		-device virtio-blk-device,drive=vdisk0
+
+.PHONY: run-loongarch-ltp
+run-loongarch-ltp: build-loongarch
+	@test -n "$(LOONGARCH_LTP_DISK)" || (echo "Please set LOONGARCH_LTP_DISK first"; exit 1)
+	@test -f "$(LOONGARCH_LTP_DISK)" || (echo "Missing LOONGARCH_LTP_DISK: $(LOONGARCH_LTP_DISK)"; exit 1)
+	@$(QEMU_LOONGARCH) \
+		-machine virt -smp $(SMP) -m $(MEM) \
+		-nographic \
+		-kernel $(LOONGARCH_KERNEL_IMAGE) \
+		-append "root=/dev/vda rw console=ttyS0" \
+		-drive file=$(LOONGARCH_LTP_DISK),if=virtio,format=raw
+
+.PHONY: _build-empty-disk
+_build-empty-disk: | $(IMAGES_DIR)
+	@test -n "$(DISK)" || (echo "DISK is empty"; exit 1)
+	@test -n "$(SIZE)" || (echo "SIZE is empty"; exit 1)
+	@truncate -s $(SIZE) $(DISK)
+	@mkfs.ext4 -F -L rootfs $(DISK)
+
+.PHONY: _build-rootfs-disk
+_build-rootfs-disk: | $(IMAGES_DIR)
+	@test -n "$(DISK)" || (echo "DISK is empty"; exit 1)
+	@test -n "$(SIZE)" || (echo "SIZE is empty"; exit 1)
+	@test -n "$(ROOTFS_DIR)" || (echo "ROOTFS_DIR is empty"; exit 1)
+	@test -d "$(ROOTFS_DIR)" || (echo "ROOTFS_DIR not found: $(ROOTFS_DIR)"; exit 1)
+	@truncate -s $(SIZE) $(DISK)
+	@mkfs.ext4 -F -d $(ROOTFS_DIR) -L rootfs $(DISK)
+
+.PHONY: _copy-disk
+_copy-disk: | $(IMAGES_DIR)
+	@test -n "$(SRC_DISK)" || (echo "SRC_DISK is empty"; exit 1)
+	@test -f "$(SRC_DISK)" || (echo "SRC_DISK not found: $(SRC_DISK)"; exit 1)
+	@test -n "$(DISK)" || (echo "DISK is empty"; exit 1)
+	@cp -f $(SRC_DISK) $(DISK)
+
+# 6 system disk build options
+.PHONY: sysdisk-riscv-min
+sysdisk-riscv-min:
+	@$(MAKE) -f Makefile.simple _build-empty-disk DISK=$(RISCV_SYS_DISK) SIZE=$(SYS_DISK_SIZE_MIN)
+
+.PHONY: sysdisk-riscv-rootfs
+sysdisk-riscv-rootfs:
+	@$(MAKE) -f Makefile.simple _build-rootfs-disk DISK=$(RISCV_SYS_DISK) SIZE=$(SYS_DISK_SIZE_STD) ROOTFS_DIR=$(RISCV_ROOTFS_DIR)
+
+.PHONY: sysdisk-riscv-ltp
+sysdisk-riscv-ltp:
+	@$(MAKE) -f Makefile.simple _copy-disk SRC_DISK=$(RISCV_LTP_DISK) DISK=$(RISCV_SYS_DISK)
+
+.PHONY: sysdisk-loongarch-min
+sysdisk-loongarch-min:
+	@$(MAKE) -f Makefile.simple _build-empty-disk DISK=$(LOONGARCH_SYS_DISK) SIZE=$(SYS_DISK_SIZE_MIN)
+
+.PHONY: sysdisk-loongarch-rootfs
+sysdisk-loongarch-rootfs:
+	@$(MAKE) -f Makefile.simple _build-rootfs-disk DISK=$(LOONGARCH_SYS_DISK) SIZE=$(SYS_DISK_SIZE_DEV) ROOTFS_DIR=$(LOONGARCH_ROOTFS_DIR)
+
+.PHONY: sysdisk-loongarch-ltp
+sysdisk-loongarch-ltp:
+	@test -n "$(LOONGARCH_LTP_DISK)" || (echo "Please set LOONGARCH_LTP_DISK first"; exit 1)
+	@$(MAKE) -f Makefile.simple _copy-disk SRC_DISK=$(LOONGARCH_LTP_DISK) DISK=$(LOONGARCH_SYS_DISK)
+
+.PHONY: clean
+clean:
+	@rm -rf $(OUT_DIR)
+
+.PHONY: distclean
+distclean: clean
+	@rm -rf $(IMAGES_DIR)
