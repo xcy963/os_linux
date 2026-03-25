@@ -189,3 +189,4 @@ sphinx_*/
 /Documentation
 /images
 compile_commands.riscv.json
+compile_commands.loongarch.json

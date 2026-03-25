@@ -14,7 +14,10 @@ INIT_OVERRIDE="${INIT_OVERRIDE:-auto}" # auto|none|/path/to/init
 # Secondary disk: test/data disk (LTP image preferred if available)
 RISCV_LTP_DISK_DEFAULT="/mnt/data/os_competition/images/sdcard-rv.img"
 LOONGARCH_LTP_DISK_DEFAULT="/mnt/data/os_competition/images/sdcard-la.img"
-LOONGARCH_BIOS="${LOONGARCH_BIOS:-}"  # optional UEFI/firmware path for loongarch
+LOONGARCH_QEMU_DEFAULT="/mnt/data/os_competition/qemu-11.0.0-rc1/build/qemu-system-loongarch64"
+LOONGARCH_BIOS_DEFAULT="/mnt/data/os_competition/qemu-11.0.0-rc1/build/pc-bios/edk2-loongarch64-code.fd"
+LOONGARCH_BIOS="${LOONGARCH_BIOS:-${LOONGARCH_BIOS_DEFAULT}}"
+#没有传入就去下载
 LOONGARCH_BIOS_URL_DEFAULT="https://www.anheng.com/loongson/firmware/LoongArchVirtMachine/QEMU_EFI.fd"
 AUTO_FETCH_LOONGARCH_BIOS="${AUTO_FETCH_LOONGARCH_BIOS:-1}"
 
@@ -39,6 +42,10 @@ Env overrides:
   INIT_OVERRIDE=auto|none|/path/to/init
   LOONGARCH_BIOS=/path/to/firmware.fd
   AUTO_FETCH_LOONGARCH_BIOS=1|0
+
+Loongarch defaults (no env needed):
+  QEMU : /mnt/data/os_competition/qemu-11.0.0-rc1/build/qemu-system-loongarch64
+  BIOS : /mnt/data/os_competition/qemu-11.0.0-rc1/build/pc-bios/edk2-loongarch64-code.fd
 USAGE
 }
 
@@ -113,8 +120,12 @@ disk_has_file() {
 }
 
 prepare_loongarch_bios_if_needed() {
-  if [[ -n "${LOONGARCH_BIOS}" ]]; then
+  if [[ -n "${LOONGARCH_BIOS}" && -f "${LOONGARCH_BIOS}" ]]; then
     return 0
+  fi
+  if [[ -n "${LOONGARCH_BIOS}" && ! -f "${LOONGARCH_BIOS}" ]]; then
+    echo "Warning: LOONGARCH_BIOS not found at default path: ${LOONGARCH_BIOS}" >&2
+    echo "         fallback to auto-downloaded firmware cache." >&2
   fi
   if [[ "${AUTO_FETCH_LOONGARCH_BIOS}" != "1" ]]; then
     return 1
@@ -143,7 +154,13 @@ if [[ "${ARCH}" == "riscv" ]]; then
     SECONDARY_DISK="images/riscv-data.img"
   fi
 else
-  QEMU_BIN="${QEMU_LOONGARCH:-qemu-system-loongarch64}"
+  if [[ -n "${QEMU_LOONGARCH:-}" ]]; then
+    QEMU_BIN="${QEMU_LOONGARCH}"
+  elif [[ -x "${LOONGARCH_QEMU_DEFAULT}" ]]; then
+    QEMU_BIN="${LOONGARCH_QEMU_DEFAULT}"
+  else
+    QEMU_BIN="qemu-system-loongarch64"
+  fi
   # qemu-system-loongarch64 -kernel expects an ELF image.
   if [[ -f "out-simple/loongarch/vmlinux" ]]; then
     KERNEL_IMAGE="out-simple/loongarch/vmlinux"
@@ -236,6 +253,9 @@ else
     EFI_KERNEL_APPEND="${KERNEL_APPEND}"
     if [[ "${ROOT_DEV}" == "/dev/vda" ]]; then
       EFI_KERNEL_APPEND="${EFI_KERNEL_APPEND/root=\/dev\/vda/root=\/dev\/vdb}"
+      echo "  root  : /dev/vdb (UEFI mode: fs0/ESP occupies vda)"
+    else
+      echo "  root  : ${ROOT_DEV} (user override)"
     fi
 
     rm -rf "${ESP_DIR}"

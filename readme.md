@@ -4,6 +4,7 @@
 
 ## 编译前的准备
 
+- 可以使用预编译的
 ```bash
 sudo apt update
 sudo apt install -y \
@@ -11,6 +12,24 @@ sudo apt install -y \
   gcc-13-loongarch64-linux-gnu binutils-loongarch64-linux-gnu \
   qemu-system-misc qemu-utils
 
+```
+
+- 但是loongarch的有点问题,最好自己编译
+
+```bash
+#根据https://www.qemu.org/download/#source
+wget https://download.qemu.org/qemu-11.0.0-rc1.tar.xz
+tar xvJf qemu-11.0.0-rc1.tar.xz
+cd qemu-11.0.0-rc1
+./configure
+make
+
+```
+
+- 之后记得修改bash里面的地址
+```bash
+LOONGARCH_QEMU_DEFAULT="/mnt/data/os_competition/qemu-11.0.0-rc1/build/qemu-system-loongarch64"
+LOONGARCH_BIOS_DEFAULT="/mnt/data/os_competition/qemu-11.0.0-rc1/build/pc-bios/edk2-loongarch64-code.fd"
 ```
 
 - 还需要下载最小系统盘

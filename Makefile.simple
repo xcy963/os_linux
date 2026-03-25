@@ -106,7 +106,35 @@ _config-loongarch-ext4:
 		-e TMPFS_POSIX_ACL \
 		-e SERIAL_8250 \
 		-e SERIAL_8250_CONSOLE \
-		-e SERIAL_OF_PLATFORM
+		-e SERIAL_OF_PLATFORM \
+		-e EFI \
+		-e EFI_STUB \
+		-e EFI_EARLYCON \
+		-d CMDLINE_FORCE \
+		-e CMDLINE_BOOTLOADER
+	@{ \
+		cfg="$(LOONGARCH_OUT)/.config"; \
+		cmd='CONFIG_CMDLINE="console=ttyS0 earlycon=uart8250,mmio,0x1fe001e0,115200 keep_bootcon root=/dev/vdb rw init=/bin/sh"'; \
+		if grep -q '^CONFIG_CMDLINE=' "$$cfg"; then \
+			sed -i "s|^CONFIG_CMDLINE=.*|$$cmd|" "$$cfg"; \
+		else \
+			echo "$$cmd" >> "$$cfg"; \
+		fi; \
+		if grep -q '^CONFIG_CMDLINE_BOOTLOADER=' "$$cfg"; then \
+			sed -i 's/^CONFIG_CMDLINE_BOOTLOADER=.*/CONFIG_CMDLINE_BOOTLOADER=y/' "$$cfg"; \
+		elif grep -q '^# CONFIG_CMDLINE_BOOTLOADER is not set' "$$cfg"; then \
+			sed -i 's/^# CONFIG_CMDLINE_BOOTLOADER is not set/CONFIG_CMDLINE_BOOTLOADER=y/' "$$cfg"; \
+		else \
+			echo 'CONFIG_CMDLINE_BOOTLOADER=y' >> "$$cfg"; \
+		fi; \
+		if grep -q '^CONFIG_CMDLINE_FORCE=' "$$cfg"; then \
+			sed -i 's/^CONFIG_CMDLINE_FORCE=.*/# CONFIG_CMDLINE_FORCE is not set/' "$$cfg"; \
+		elif ! grep -q '^# CONFIG_CMDLINE_FORCE is not set' "$$cfg"; then \
+			echo '# CONFIG_CMDLINE_FORCE is not set' >> "$$cfg"; \
+		else \
+			true; \
+		fi; \
+	}
 	@$(KERNEL_MAKE) O=$(LOONGARCH_OUT) ARCH=loongarch CROSS_COMPILE=$(LOONGARCH_CROSS) olddefconfig >/dev/null
 
 .PHONY: config-riscv
